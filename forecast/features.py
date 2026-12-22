@@ -3,6 +3,7 @@
 Every feature is something known at the origin:
 - count lags only read hours before the origin (for an hour 3 days ahead the "24h lag" is in the
   future, so the same-hour value of the last day before the origin is used instead);
+- "the same hour" is the same Paris clock time, so a clock change does not shift the lags;
 - weather comes from forecasts issued at or before the origin, never observed weather;
 - calendar and public holidays are known in advance.
 Hour, day of week and holidays use Paris local time, which is what cyclists live by.
@@ -13,9 +14,8 @@ import warnings
 import numpy as np
 import pandas as pd
 
-from forecast.data import HOUR
+from forecast.data import HOUR, TZ, to_wall_clock, wall_clock
 
-TZ = "Europe/Paris"
 WEATHER = ["temperature_2m", "precipitation", "wind_speed_10m", "cloud_cover", "relative_humidity_2m"]
 FEATURES = [
     "counter",
@@ -73,30 +73,33 @@ def build(
     if not origins or not counters:
         return pd.DataFrame(columns=["unique_id", "origin", "ds", "y", *FEATURES])
 
-    grid_start = counts["ds"].min().floor("D") - pd.Timedelta(weeks=5)
+    grid_start = counts["ds"].min().floor("D") - pd.Timedelta(weeks=6)
     grid_end = max(origins) + pd.Timedelta(hours=horizon)
     n_hours = int((grid_end - grid_start) / HOUR) + 1
-    index = {c: i for i, c in enumerate(counters)}
-    Y = np.full((len(counters), n_hours), np.nan, dtype=np.float64)
-    known = counts[counts["unique_id"].isin(index) & (counts["ds"] <= grid_end)]
-    rows = known["unique_id"].map(index).to_numpy()
-    cols = ((known["ds"] - grid_start) / HOUR).astype(int).to_numpy()
-    Y[rows, cols] = known["y"].to_numpy(dtype=float)
+    known = counts[counts["unique_id"].isin(counters) & (counts["ds"] <= grid_end)]
+    Y = _matrix(known, counters, grid_start, n_hours)
+    # The same counts by Paris clock time, and the clock hour of every real hour.
+    clock = np.asarray((wall_clock(pd.date_range(grid_start, periods=n_hours, freq="h")) - grid_start) / HOUR)
+    clock = clock.astype(int)
+    L = _matrix(to_wall_clock(known), counters, grid_start, clock[-1] + 1)
 
     lead = np.arange(horizon)
-    k_last_day = lead // 24 + 1  # whole days back so that t - 24k is before the origin
     parts = []
     for origin in origins:
         o = int((origin - grid_start) / HOUR)
         idx = o + lead
+        at = clock[idx]
+        ahead = at - clock[o]
+        day = at - 24 * (ahead // 24 + 1)  # the last day and the last week that put the same
+        week = at - 168 * (ahead // 168 + 1)  # clock time before the origin
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", category=RuntimeWarning)  # all-NaN windows
             frame = {
                 "y": Y[:, idx],
-                "lag_168": Y[:, idx - 168],
-                "last_day_same_hour": Y[:, idx - 24 * k_last_day],
+                "lag_168": L[:, week],
+                "last_day_same_hour": L[:, day],
                 "mean_same_hour_of_week_4w": np.nanmean(
-                    np.stack([Y[:, idx - 168 * k] for k in range(1, 5)]), axis=0
+                    np.stack([L[:, week - 168 * k] for k in range(4)]), axis=0
                 ),
                 "mean_24h_before": np.repeat(np.nanmean(Y[:, o - 24 : o], axis=1)[:, None], horizon, 1),
                 "mean_168h_before": np.repeat(np.nanmean(Y[:, o - 168 : o], axis=1)[:, None], horizon, 1),
@@ -136,3 +139,11 @@ def build(
     df["counter"] = pd.Categorical(df["unique_id"], categories=counters)
     return df.drop(columns=["lead_day"])
 
+
+def _matrix(df: pd.DataFrame, counters: list[str], start: pd.Timestamp, n_hours: int) -> np.ndarray:
+    """Counters x hours since `start`, NaN where there is no count."""
+    index = {c: i for i, c in enumerate(counters)}
+    out = np.full((len(counters), n_hours), np.nan, dtype=np.float64)
+    cols = ((df["ds"] - start) / HOUR).astype(int).to_numpy()
+    out[df["unique_id"].map(index).to_numpy(), cols] = df["y"].to_numpy(dtype=float)
+    return out
