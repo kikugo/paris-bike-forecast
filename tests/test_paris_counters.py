@@ -1,5 +1,6 @@
 import io
 
+import httpx
 import pandas as pd
 
 from ingest.sources import paris_counters as pc
@@ -115,3 +116,74 @@ def test_split_drops_rows_without_counter_id():
     counts, meta = pc.split(df)
     assert counts.counter_id.tolist() == ["a"]
     assert meta.counter_id.tolist() == ["a"]
+
+
+def _history(**ids):
+    """counts and metadata for `id=(site, name, start, counts)`; None is an hour without a row."""
+    rows, meta = [], []
+    for counter_id, (site, name, start, values) in ids.items():
+        hours = pd.date_range(start, periods=len(values), freq="h")
+        rows += [(counter_id, ts, v) for ts, v in zip(hours, values, strict=True) if v is not None]
+        meta.append((counter_id, name, site))
+    counts = pd.DataFrame(rows, columns=["counter_id", "ts", "count"])
+    return counts, pd.DataFrame(meta, columns=["counter_id", "counter_name", "site_id"])
+
+
+NEW_YEAR = "2025-01-01T00:00Z"
+
+
+def test_ids_of_one_counter_are_added_up_under_the_live_id():
+    counts, meta = _history(
+        big=("1", "Rivoli O-E", NEW_YEAR, [200, 300]),
+        small=("1", "Rivoli O-E", NEW_YEAR, [20, 30]),
+        other_way=("1", "Rivoli E-O", NEW_YEAR, [7, 8]),
+        same_name_elsewhere=("2", "Rivoli O-E", NEW_YEAR, [1, 2]),
+    )
+    out = pc.add_up_ids(counts, meta, {("1", "Rivoli O-E"): "small", ("1", "Rivoli E-O"): "other_way"})
+    got = {k: g["count"].tolist() for k, g in out.counts.groupby("counter_id")}
+    assert got == {"small": [220, 330], "other_way": [7, 8], "same_name_elsewhere": [1, 2]}
+    assert out.folded == ["big"]
+    assert out.partial.empty
+    assert list(out.counts.columns) == pc.COUNT_COLUMNS and out.counts["count"].dtype == "int64"
+
+
+def test_an_hour_with_a_part_missing_is_a_gap():
+    counts, meta = _history(
+        a=("1", "N", NEW_YEAR, [10, None, 30, 40]), b=("1", "N", NEW_YEAR, [1, 2, 3, 4])
+    )
+    out = pc.add_up_ids(counts, meta, {("1", "N"): "a"})
+    assert out.counts["count"].tolist() == [11, 33, 44]
+    assert out.partial[["counter_id", "ts"]].values.tolist() == [["a", pd.Timestamp("2025-01-01T01:00Z")]]
+
+
+def test_an_id_that_replaces_another_continues_its_series():
+    counts, meta = _history(
+        old=("1", "N", NEW_YEAR, [5, 6]), new=("1", "N", "2025-01-01T02:00Z", [7, 8])
+    )
+    out = pc.add_up_ids(counts, meta, {("1", "N"): "new"})
+    assert out.counts["counter_id"].unique().tolist() == ["new"]
+    assert out.counts["count"].tolist() == [5, 6, 7, 8]
+    assert out.partial.empty
+
+
+def test_a_renamed_id_moves_to_the_live_id():
+    counts, meta = _history(old=("1", "N", NEW_YEAR, [5, 6]))
+    out = pc.add_up_ids(counts, meta, {("1", "N"): "new"})
+    assert out.counts["counter_id"].unique().tolist() == ["new"]
+    assert out.folded == ["old"]
+
+
+def test_counters_the_live_dataset_does_not_name():
+    counts, meta = _history(
+        z=("1", "Old spelling", NEW_YEAR, [1]), y=("1", "Old spelling", NEW_YEAR, [2]),
+        d=("3", "Closed", NEW_YEAR, [3]), c=("3", "Closed", NEW_YEAR, [4]),
+    )
+    # The name changed but the id is still live: keep it. Otherwise take the first id.
+    out = pc.add_up_ids(counts, meta, {("1", "New spelling"): "z"})
+    assert out.counts.set_index("counter_id")["count"].to_dict() == {"z": 3, "c": 7}
+
+
+def test_live_ids():
+    rows = [{"id_compteur": "1-103", "nom_compteur": "Rivoli O-E", "id": 1, "name": "Rivoli", "rows": 9}]
+    with httpx.Client(transport=httpx.MockTransport(lambda request: httpx.Response(200, json=rows))) as client:
+        assert pc.live_ids(client) == {("1", "Rivoli O-E"): "1-103"}

@@ -4,7 +4,7 @@ from collections.abc import Iterable
 from datetime import UTC, datetime
 
 import pandas as pd
-from sqlalchemy import Engine, Table, create_engine, select, text
+from sqlalchemy import Engine, Table, create_engine, delete, select, text, tuple_
 from sqlalchemy.dialects import postgresql, sqlite
 
 from ingest import config, schema
@@ -60,6 +60,20 @@ def upsert(
                 stmt = stmt.on_conflict_do_nothing(index_elements=keys)
             conn.execute(stmt)
     return len(rows)
+
+
+def drop_replaced_counts(engine: Engine, folded: list[str], partial: pd.DataFrame, first, last) -> None:
+    """Remove rows a history load replaces: counts of ids that are now part of another counter,
+    between `first` and `last`, their metadata, and hours that turned out to be incomplete."""
+    c = schema.counts_hourly.c
+    hours = list(zip(partial["counter_id"], partial["ts"].dt.to_pydatetime(), strict=True))
+    with engine.begin() as conn:
+        between = c.ts.between(first.to_pydatetime(), last.to_pydatetime())
+        conn.execute(delete(schema.counts_hourly).where(c.counter_id.in_(folded), between))
+        conn.execute(delete(schema.counters).where(schema.counters.c.counter_id.in_(folded)))
+        for start in range(0, len(hours), CHUNK_ROWS):
+            part = hours[start : start + CHUNK_ROWS]
+            conn.execute(delete(schema.counts_hourly).where(tuple_(c.counter_id, c.ts).in_(part)))
 
 
 def log_ingest(engine: Engine, source: str, key: str, rows: int) -> None:
