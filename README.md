@@ -19,26 +19,26 @@ Work in progress. Results are added phase by phase.
 <!-- BACKTEST:START -->
 | Fold | Week from | Counters | Seasonal naive MAE | 4-week average MAE | TinyCycle MAE | LightGBM MAE | LightGBM 80% coverage | Interval width |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | 2026-09-07 | 95 | 16.73 | 41.52 | 27.37 | 17.14 | 82% | 72.4 |
-| 2 | 2026-09-14 | 95 | 14.76 | 30.89 | 23.56 | 14.85 | 87% | 70.6 |
-| 3 | 2026-09-21 | 95 | 17.94 | 20.22 | 19.65 | 21.51 | 84% | 70.7 |
-| 4 | 2026-09-28 | 95 | 22.37 | 17.45 | 19.00 | 26.31 | 82% | 77.9 |
-| 5 | 2026-10-05 | 95 | 20.47 | 18.63 | 18.76 | 17.17 | 85% | 68.3 |
-| 6 | 2026-10-12 | 95 | 20.69 | 18.77 | 17.61 | 16.82 | 79% | 50.4 |
-| 7 | 2026-10-19 | 95 | 35.64 | 38.12 | 27.98 | 20.48 | 70% | 50.0 |
-| 8 | 2026-10-26 | 94 | 20.48 | 21.78 | 14.53 | 17.69 | 71% | 50.4 |
-| **All folds** |  |  | **20.86** | **25.93** | **20.98** | **18.78** | **80%** | **63.7** |
+| 1 | 2026-09-07 | 105 | 16.67 | 41.10 | 26.26 | 17.51 | 80% | 65.3 |
+| 2 | 2026-09-14 | 105 | 14.72 | 30.48 | 24.54 | 14.46 | 86% | 63.6 |
+| 3 | 2026-09-21 | 105 | 17.92 | 20.24 | 22.92 | 21.50 | 80% | 62.6 |
+| 4 | 2026-09-28 | 105 | 22.32 | 17.30 | 21.76 | 24.99 | 78% | 67.9 |
+| 5 | 2026-10-05 | 105 | 20.22 | 18.40 | 16.68 | 16.08 | 85% | 63.9 |
+| 6 | 2026-10-12 | 105 | 20.26 | 18.33 | 18.07 | 16.26 | 77% | 45.2 |
+| 7 | 2026-10-19 | 105 | 35.32 | 37.64 | 26.69 | 18.53 | 71% | 46.9 |
+| 8 | 2026-10-26 | 104 | 20.18 | 21.57 | 14.77 | 16.97 | 66% | 43.4 |
+| **All folds** |  |  | **20.68** | **25.64** | **21.33** | **18.10** | **78%** | **57.3** |
 
-8 rolling-origin folds, each trained on every hour before its cutoff and scored on the next 168 hours. Data snapshot 2024-01-01 to 2026-11-05, 95 counters. Scores pool every counter-hour with a known count.
+8 rolling-origin folds, each trained on every hour before its cutoff and scored on the next 168 hours. Data snapshot 2024-01-01 to 2026-11-06, 105 counters. Scores pool every counter-hour with a known count.
 <!-- BACKTEST:END -->
 
 <!-- OVERALL:START -->
 | Model | MAE | RMSE | sMAPE % | MAE vs seasonal naive |
 | --- | --- | --- | --- | --- |
-| Seasonal naive (same hour last week) | 20.86 | 41.85 | 32.2 |  |
-| Seasonal naive, 4-week average | 25.93 | 50.67 | 33.4 | +24.3% |
-| TinyCycle (at most 31 numbers) | 20.98 | 40.53 | 31.5 | +0.6% |
-| LightGBM (median) | 18.78 | 37.49 | 29.4 | -10.0% |
+| Seasonal naive (same hour last week) | 20.68 | 41.21 | 32.0 |  |
+| Seasonal naive, 4-week average | 25.64 | 49.80 | 33.1 | +24.0% |
+| TinyCycle (at most 31 numbers) | 21.33 | 40.09 | 30.1 | +3.1% |
+| LightGBM (median) | 18.10 | 36.08 | 28.6 | -12.5% |
 <!-- OVERALL:END -->
 
 <!-- CHAMPION:START -->
@@ -48,8 +48,9 @@ Last training run: model version 3, backtest MAE 19.16, promoted to champion (be
 The LightGBM interval holds close to its 80% target in ordinary weeks and falls short in both
 Toussaint school-holiday weeks (see Limitations).
 
-The backtest tables match past hours by Paris clock time. The picture, the champion line and the
-monitoring table further down still come from a model trained before that change.
+The picture, the champion line and the monitoring table further down still come from an older model,
+trained before past hours were matched by clock time and before the counter history was corrected (see
+Data).
 
 ## Architecture
 
@@ -122,29 +123,29 @@ its long-run average.
 It is here for comparison only: the champion rule looks at LightGBM alone.
 
 <!-- TINYCYCLE:START -->
-Over all folds its MAE is 20.98: 11.7% above LightGBM (18.78) and 0.6% above seasonal naive (20.86). It beats LightGBM in folds 3, 4 and 8 and seasonal naive in folds 4, 5, 6, 7 and 8.
+Over all folds its MAE is 21.33: 17.8% above LightGBM (18.10) and 3.1% above seasonal naive (20.68). It beats LightGBM in folds 4 and 8 and seasonal naive in folds 4, 5, 6, 7 and 8.
 
 | Fold | Week from | Block | Blocks used | Numbers fitted | λ | τ | Mean correction | Gain |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | 2026-09-07 | 24 h | 28 | 29 | 0 | 28 | no | 0.041 |
-| 2 | 2026-09-14 | 24 h | 28 | 29 | 0 | 28 | no | 0.047 |
-| 3 | 2026-09-21 | 24 h | 28 | 29 | 0 | 28 | no | 0.044 |
-| 4 | 2026-09-28 | 24 h | 28 | 29 | 0 | 28 | no | 0.042 |
-| 5 | 2026-10-05 | 24 h | 28 | 29 | 0 | 28 | no | 0.034 |
+| 1 | 2026-09-07 | 168 h | 30 | 31 | 3 | 28 | no | 0.156 |
+| 2 | 2026-09-14 | 168 h | 30 | 31 | 10 | 28 | no | 0.165 |
+| 3 | 2026-09-21 | 168 h | 30 | 31 | 10 | 28 | no | 0.160 |
+| 4 | 2026-09-28 | 168 h | 30 | 31 | 1 | 28 | yes | 0.144 |
+| 5 | 2026-10-05 | 168 h | 30 | 31 | 3 | 28 | no | 0.149 |
 | 6 | 2026-10-12 | 168 h | 30 | 31 | 3 | 28 | no | 0.158 |
-| 7 | 2026-10-19 | 168 h | 30 | 31 | 10 | 28 | no | 0.159 |
-| 8 | 2026-10-26 | 168 h | 30 | 31 | 30 | 28 | yes | 0.200 |
+| 7 | 2026-10-19 | 168 h | 30 | 31 | 3 | 28 | no | 0.147 |
+| 8 | 2026-10-26 | 168 h | 30 | 31 | 3 | 28 | no | 0.158 |
 
 Share of the forecast that comes from each earlier week, averaged over the seven forecast days:
 
-| Weeks before the forecast | 24 h blocks, same weekday | 24 h blocks, other days | 168 h blocks, same weekday |
-| --- | --- | --- | --- |
-| 1 | 32% | 46% | 40% |
-| 2 | 16% | -13% | 11% |
-| 3 | 14% | -11% | 4% |
-| 4 | 12% | 0% | 3% |
-| 5 and older | 0% | 0% | 43% |
-| All | 75% | 22% | 101% |
+| Weeks before the forecast | 168 h blocks, same weekday |
+| --- | --- |
+| 1 | 40% |
+| 2 | 10% |
+| 3 | 4% |
+| 4 | 2% |
+| 5 and older | 43% |
+| All | 99% |
 <!-- TINYCYCLE:END -->
 
 λ pulls the weights of older blocks towards each other, τ sets how fast the last-hour term fades (in
@@ -152,25 +153,24 @@ blocks), and mean correction makes the forecast lean on the recent average inste
 
 What happens in each stretch:
 
-- Folds 1 and 2 follow the quiet weeks of August. TinyCycle still gives those weeks some weight and
-  forecasts too low, while seasonal naive only looks at last week and catches up at once.
-- In folds 3 and 4 it beats LightGBM, which forecast too high in both weeks.
+- Folds 1 to 4 come after the quiet weeks of summer. TinyCycle still gives those weeks a lot of weight
+  and forecasts too low, while seasonal naive only looks at last week and catches up at once. It still
+  beats LightGBM in fold 4, where LightGBM forecast too high.
 - Folds 7 and 8 are the Toussaint school holidays. TinyCycle has no calendar, so in fold 7 it expects
   ordinary weeks and lands far too high; a windy, wet Friday and Saturday made that worse. By fold 8
   last week was a holiday week too, so copying the recent past works again, and it beats every other
   model.
 
-Last week counts most. With daily blocks, the other days add weight for last week and take it away for
-the two weeks before, so the forecast moves up or down with how busy last week was compared with those
-weeks. With weekly blocks, last week gets the largest single weight and the rest is spread thinly over the
-older weeks.
+It could choose daily or weekly blocks, and every fold chose weekly blocks reaching as far back as
+allowed. Last week gets by far the largest single weight. The rest is spread thinly over many older
+weeks, which steadies the forecast in ordinary weeks and slows it down when the season turns.
 
 The settings (block length, number of blocks, λ, τ, mean correction) are chosen again for each fold.
 Every candidate is fitted on data that stops 52 weeks before the cutoff, then scored on those 52 weeks,
 and the lowest MAE wins. The winner is fitted again on everything before the cutoff. This rule was
-written down before any test week was scored and has not changed since. One other thing did change
-after the first scores: in fold 8 forecasts arrived an hour early, so all models moved from UTC hours
-to Paris clock time.
+written down before any test week was scored and has not changed since. Two other things did change
+after the first scores, for every model: past hours are matched by Paris clock time, because in fold 8
+forecasts arrived an hour early, and the counter history was corrected (see Data).
 
 ## Serving and monitoring
 
@@ -251,10 +251,13 @@ under the ODbL.
 <!-- GAPS:START -->
 | Window | Hours | Counters | Kept | Excluded |
 | --- | --- | --- | --- | --- |
-| 2024-01-01 to 2026-11-05 | 24,959 | 187 | 95 | 92 |
+| 2024-01-01 to 2026-11-06 | 24,983 | 128 | 105 | 23 |
 
 A counter is excluded when more than 10% of its hours are missing (no row, or inside a run of at least 24 zero hours).
 <!-- GAPS:END -->
+
+The yearly files split some counters over two ids with the same name, while the live dataset reports
+their sum. The loader adds them up under the live id, and leaves out an hour when one part is missing.
 
 Counters break and get replaced, so a long run of zeros is treated as missing data rather than
 as zero demand. Night-time zeros are kept.
@@ -283,7 +286,7 @@ Backtest (with the stack running):
 
 ```bash
 uv run python -m forecast.snapshot
-uv run python -m forecast.backtest   # baselines, TinyCycle and LightGBM, about 12 minutes
+uv run python -m forecast.backtest   # baselines, TinyCycle and LightGBM, about 13 minutes
 uv run python -m forecast.train      # MLflow run, registry and champion decision
 uv run python -m forecast.seed_backtest
 uv run python -m forecast.monitor    # scores and drift, writes results/monitoring.json
