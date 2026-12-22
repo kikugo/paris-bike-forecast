@@ -3,15 +3,23 @@
 Two sources:
 - the historical dataset, one zipped CSV per year. Separator, encoding and timestamp
   format change from year to year, and each file is 1-2 GB because of a photo-URL column,
-  so files are streamed in chunks and only the needed columns are kept;
+  so files are streamed line by line and only the needed columns are kept (pandas' own CSV
+  parser peaks above 1 GB on them, even when told to skip that column);
 - the live dataset (13 rolling months, updated daily), read through the Explore API export.
+
+The live dataset has one id per counter, that is per site and counter name. The yearly files split
+some counters over two ids, and the live count is their sum (checked hour by hour on October to
+December 2025). Others changed id since. `add_up_ids` turns the yearly files into the live form.
 """
 
+import csv
 import io
 import re
 import zipfile
 from collections.abc import Iterator
+from dataclasses import dataclass
 from datetime import date, datetime
+from itertools import islice
 from pathlib import Path
 
 import httpx
@@ -93,20 +101,20 @@ def _coords(values: pd.Series) -> tuple[pd.Series, pd.Series]:
     return lat, lon
 
 
+def _needed(line: list[str]) -> list[str | None]:
+    return [line[i] or None if i < len(line) else None for i in _HISTORY_POSITIONS]
+
+
 def read_history_csv(raw: io.BufferedIOBase, chunksize: int = 100_000) -> Iterator[pd.DataFrame]:
     """Stream one historical CSV as normalised chunks (UTC timestamps, numeric counts)."""
     buffered = io.BufferedReader(raw) if not hasattr(raw, "peek") else raw
     encoding, sep = _sniff(buffered.peek(65536)[:65536])
-    reader = pd.read_csv(
-        buffered,
-        sep=sep,
-        encoding=encoding,
-        usecols=_HISTORY_POSITIONS,
-        dtype=str,
-        chunksize=chunksize,
-    )
-    for chunk in reader:
-        chunk.columns = _HISTORY_NAMES
+    csv.field_size_limit(10_000_000)  # the photo links can run past the default limit
+    lines = csv.reader(io.TextIOWrapper(buffered, encoding=encoding, newline=""), delimiter=sep)
+    next(lines)  # header
+    rows = (_needed(line) for line in lines if line)
+    while batch := list(islice(rows, chunksize)):
+        chunk = pd.DataFrame(batch, columns=_HISTORY_NAMES, dtype=str)
         chunk["count"] = pd.to_numeric(chunk["count"], errors="coerce")
         chunk["ts"] = parse_timestamps(chunk["ts"])
         chunk["installed_on"] = pd.to_datetime(
@@ -181,3 +189,55 @@ def split(df: pd.DataFrame, window_start: date | None = None) -> tuple[pd.DataFr
         .reset_index(drop=True)
     )
     return counts.reset_index(drop=True), counters
+
+
+def live_ids(client: httpx.Client) -> dict[tuple[str, str], str]:
+    """(site id, counter name) -> the id the live dataset uses for that counter."""
+    fields = "id_compteur,nom_compteur,id"
+    params = {"select": f"{fields},count(*) as rows", "group_by": fields}
+    resp = client.get(f"{API}/{LIVE_DATASET}/exports/json", params=params)
+    resp.raise_for_status()
+    return {(str(r["id"]), r["nom_compteur"]): r["id_compteur"] for r in resp.json()}
+
+
+@dataclass(frozen=True)
+class AddedUp:
+    counts: pd.DataFrame  # COUNT_COLUMNS, one row per counter and hour
+    counters: pd.DataFrame  # metadata under the id used in `counts`
+    folded: list[str]  # ids whose counts now sit under another id
+    partial: pd.DataFrame  # counter_id, ts of hours left out because a part was missing
+
+
+def add_up_ids(
+    counts: pd.DataFrame, counters: pd.DataFrame, live: dict[tuple[str, str], str]
+) -> AddedUp:
+    """Add up the ids of each counter in one yearly file and store the total under its live id.
+
+    An id is expected from its first to its last row in the file. An hour where one of the expected
+    ids has no row is left out, because the rest would pass for a quiet hour. A counter the live
+    dataset does not name keeps an id that is still live, or takes the first of its ids.
+    """
+    live_now = set(live.values())
+    target = {}
+    for key, group in counters.groupby(["site_id", "counter_name"], dropna=False):
+        ids = sorted(group["counter_id"])
+        fallback = next((i for i in ids if i in live_now), ids[0])
+        target |= dict.fromkeys(ids, live.get(key, fallback))
+    rows = counts.assign(part=counts["counter_id"], counter_id=counts["counter_id"].map(target))
+
+    hour = ["counter_id", "ts"]
+    totals = rows.groupby(hour, as_index=False).agg(count=("count", "sum"), parts=("part", "size"))
+    spans = rows.groupby(["counter_id", "part"], as_index=False).agg(first=("ts", "min"), last=("ts", "max"))
+    due = totals[hour].merge(spans[spans["counter_id"].duplicated(keep=False)], on="counter_id")
+    due = due[(due["ts"] >= due["first"]) & (due["ts"] <= due["last"])]
+    totals = totals.merge(due.groupby(hour).size().rename("due").reset_index(), on=hour, how="left")
+    complete = totals["parts"] >= totals["due"].fillna(1)
+
+    return AddedUp(
+        counts=totals.loc[complete, COUNT_COLUMNS].reset_index(drop=True),
+        counters=counters.assign(counter_id=counters["counter_id"].map(target))
+        .drop_duplicates("counter_id", keep="last")
+        .reset_index(drop=True),
+        folded=sorted(i for i, to in target.items() if i != to),
+        partial=totals.loc[~complete, hour].reset_index(drop=True),
+    )

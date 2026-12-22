@@ -25,16 +25,6 @@ class Validation:
     failed: int
     failures: list[str] = field(default_factory=list)
 
-    def merge(self, other: "Validation") -> "Validation":
-        return Validation(
-            suite=self.suite,
-            success=self.success and other.success,
-            rows=self.rows + other.rows,
-            evaluated=self.evaluated + other.evaluated,
-            failed=self.failed + other.failed,
-            failures=sorted(set(self.failures) | set(other.failures)),
-        )
-
 
 def _counts_suite() -> list:
     return [
