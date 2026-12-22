@@ -19,15 +19,15 @@ Work in progress. Results are added phase by phase.
 <!-- BACKTEST:START -->
 | Fold | Week from | Counters | Seasonal naive MAE | 4-week average MAE | TinyCycle MAE | LightGBM MAE | LightGBM 80% coverage | Interval width |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | 2026-09-07 | 95 | 16.73 | 41.52 | 25.09 | 16.65 | 82% | 70.6 |
-| 2 | 2026-09-14 | 95 | 14.76 | 30.89 | 23.48 | 14.51 | 86% | 68.4 |
-| 3 | 2026-09-21 | 95 | 17.94 | 20.22 | 19.97 | 20.43 | 84% | 70.0 |
-| 4 | 2026-09-28 | 95 | 22.37 | 17.45 | 19.11 | 23.99 | 83% | 77.0 |
-| 5 | 2026-10-05 | 95 | 20.47 | 18.63 | 18.50 | 16.11 | 89% | 76.0 |
-| 6 | 2026-10-12 | 95 | 20.69 | 18.77 | 17.49 | 16.57 | 81% | 54.1 |
-| 7 | 2026-10-19 | 95 | 35.65 | 38.10 | 30.29 | 19.29 | 73% | 54.4 |
-| 8 | 2026-10-26 | 94 | 36.43 | 37.93 | 33.00 | 26.66 | 57% | 54.5 |
-| **All folds** |  |  | **22.96** | **28.06** | **23.36** | **19.16** | **79%** | **65.6** |
+| 1 | 2026-09-07 | 95 | 16.73 | 41.52 | 27.37 | 17.14 | 82% | 72.4 |
+| 2 | 2026-09-14 | 95 | 14.76 | 30.89 | 23.56 | 14.85 | 87% | 70.6 |
+| 3 | 2026-09-21 | 95 | 17.94 | 20.22 | 19.65 | 21.51 | 84% | 70.7 |
+| 4 | 2026-09-28 | 95 | 22.37 | 17.45 | 19.00 | 26.31 | 82% | 77.9 |
+| 5 | 2026-10-05 | 95 | 20.47 | 18.63 | 18.76 | 17.17 | 85% | 68.3 |
+| 6 | 2026-10-12 | 95 | 20.69 | 18.77 | 17.61 | 16.82 | 79% | 50.4 |
+| 7 | 2026-10-19 | 95 | 35.64 | 38.12 | 27.98 | 20.48 | 70% | 50.0 |
+| 8 | 2026-10-26 | 94 | 20.48 | 21.78 | 14.53 | 17.69 | 71% | 50.4 |
+| **All folds** |  |  | **20.86** | **25.93** | **20.98** | **18.78** | **80%** | **63.7** |
 
 8 rolling-origin folds, each trained on every hour before its cutoff and scored on the next 168 hours. Data snapshot 2024-01-01 to 2026-11-05, 95 counters. Scores pool every counter-hour with a known count.
 <!-- BACKTEST:END -->
@@ -35,18 +35,21 @@ Work in progress. Results are added phase by phase.
 <!-- OVERALL:START -->
 | Model | MAE | RMSE | sMAPE % | MAE vs seasonal naive |
 | --- | --- | --- | --- | --- |
-| Seasonal naive (same hour last week) | 22.96 | 46.27 | 34.4 |  |
-| Seasonal naive, 4-week average | 28.06 | 55.62 | 35.6 | +22.2% |
-| TinyCycle (at most 31 numbers) | 23.36 | 45.32 | 34.1 | +1.7% |
-| LightGBM (median) | 19.16 | 38.42 | 30.0 | -16.5% |
+| Seasonal naive (same hour last week) | 20.86 | 41.85 | 32.2 |  |
+| Seasonal naive, 4-week average | 25.93 | 50.67 | 33.4 | +24.3% |
+| TinyCycle (at most 31 numbers) | 20.98 | 40.53 | 31.5 | +0.6% |
+| LightGBM (median) | 18.78 | 37.49 | 29.4 | -10.0% |
 <!-- OVERALL:END -->
 
 <!-- CHAMPION:START -->
 Last training run: model version 3, backtest MAE 19.16, promoted to champion (beats the champion). Previous champion: version 1, MAE 19.80.
 <!-- CHAMPION:END -->
 
-The LightGBM interval holds close to its 80% target in ordinary weeks. It still falls short in the
-second Toussaint school-holiday week (see Limitations).
+The LightGBM interval holds close to its 80% target in ordinary weeks and falls short in both
+Toussaint school-holiday weeks (see Limitations).
+
+The backtest tables match past hours by Paris clock time. The picture, the champion line and the
+monitoring table further down still come from a model trained before that change.
 
 ## Architecture
 
@@ -81,6 +84,8 @@ counter-hour, timestamps on the hour, weather values in physical ranges. Results
   sMAPE counts an hour where both the actual and the forecast are zero as a perfect hour.
 - Missing hours in the training history are filled from the same hour of an earlier week, so the
   weekly season never shifts. Missing actuals are not scored.
+- "The same hour last week" means the same time on a Paris clock (`forecast/data.py`). Counting back 168
+  hours instead is an hour off in the week after a clock change, and fold 8 starts the day after one.
 - `tests/test_leakage.py` checks every model: a forecast made at a cutoff must not change when all
   data after the cutoff is deleted, counts and issued weather forecasts alike.
 
@@ -117,29 +122,29 @@ its long-run average.
 It is here for comparison only: the champion rule looks at LightGBM alone.
 
 <!-- TINYCYCLE:START -->
-Over all folds its MAE is 23.36: 21.9% above LightGBM (19.16) and 1.7% above seasonal naive (22.96). It beats LightGBM in folds 3 and 4 and seasonal naive in folds 4, 5, 6, 7 and 8.
+Over all folds its MAE is 20.98: 11.7% above LightGBM (18.78) and 0.6% above seasonal naive (20.86). It beats LightGBM in folds 3, 4 and 8 and seasonal naive in folds 4, 5, 6, 7 and 8.
 
 | Fold | Week from | Block | Blocks used | Numbers fitted | λ | τ | Mean correction | Gain |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | 2026-09-07 | 24 h | 28 | 29 | 0 | 28 | no | 0.033 |
-| 2 | 2026-09-14 | 24 h | 28 | 29 | 0 | 28 | no | 0.042 |
-| 3 | 2026-09-21 | 24 h | 28 | 29 | 0 | 28 | no | 0.038 |
-| 4 | 2026-09-28 | 24 h | 28 | 29 | 0 | 28 | no | 0.033 |
-| 5 | 2026-10-05 | 24 h | 28 | 29 | 0.003 | 28 | no | 0.033 |
-| 6 | 2026-10-12 | 168 h | 30 | 31 | 1 | 1 | yes | 0.141 |
-| 7 | 2026-10-19 | 24 h | 28 | 29 | 0.03 | 1 | no | 0.128 |
-| 8 | 2026-10-26 | 24 h | 28 | 29 | 0.01 | 1 | no | 0.127 |
+| 1 | 2026-09-07 | 24 h | 28 | 29 | 0 | 28 | no | 0.041 |
+| 2 | 2026-09-14 | 24 h | 28 | 29 | 0 | 28 | no | 0.047 |
+| 3 | 2026-09-21 | 24 h | 28 | 29 | 0 | 28 | no | 0.044 |
+| 4 | 2026-09-28 | 24 h | 28 | 29 | 0 | 28 | no | 0.042 |
+| 5 | 2026-10-05 | 24 h | 28 | 29 | 0 | 28 | no | 0.034 |
+| 6 | 2026-10-12 | 168 h | 30 | 31 | 3 | 28 | no | 0.158 |
+| 7 | 2026-10-19 | 168 h | 30 | 31 | 10 | 28 | no | 0.159 |
+| 8 | 2026-10-26 | 168 h | 30 | 31 | 30 | 28 | yes | 0.200 |
 
 Share of the forecast that comes from each earlier week, averaged over the seven forecast days:
 
 | Weeks before the forecast | 24 h blocks, same weekday | 24 h blocks, other days | 168 h blocks, same weekday |
 | --- | --- | --- | --- |
-| 1 | 36% | 48% | 51% |
-| 2 | 16% | -15% | 12% |
-| 3 | 13% | -11% | 7% |
-| 4 | 10% | 1% | 5% |
-| 5 and older | 0% | 0% | 24% |
-| All | 74% | 23% | 99% |
+| 1 | 32% | 46% | 40% |
+| 2 | 16% | -13% | 11% |
+| 3 | 14% | -11% | 4% |
+| 4 | 12% | 0% | 3% |
+| 5 and older | 0% | 0% | 43% |
+| All | 75% | 22% | 101% |
 <!-- TINYCYCLE:END -->
 
 λ pulls the weights of older blocks towards each other, τ sets how fast the last-hour term fades (in
@@ -151,17 +156,21 @@ What happens in each stretch:
   forecasts too low, while seasonal naive only looks at last week and catches up at once.
 - In folds 3 and 4 it beats LightGBM, which forecast too high in both weeks.
 - Folds 7 and 8 are the Toussaint school holidays. TinyCycle has no calendar, so in fold 7 it expects
-  ordinary weeks and lands far too high. In fold 8 most of its error comes from the clock: Paris went
-  back an hour the day before, TinyCycle lines hours up in UTC, and its rush hours come an hour early.
+  ordinary weeks and lands far too high; a windy, wet Friday and Saturday made that worse. By fold 8
+  last week was a holiday week too, so copying the recent past works again, and it beats every other
+  model.
 
 Last week counts most. With daily blocks, the other days add weight for last week and take it away for
 the two weeks before, so the forecast moves up or down with how busy last week was compared with those
-weeks. With weekly blocks, what last week doesn't get is spread thinly over the older weeks.
+weeks. With weekly blocks, last week gets the largest single weight and the rest is spread thinly over the
+older weeks.
 
 The settings (block length, number of blocks, λ, τ, mean correction) are chosen again for each fold.
 Every candidate is fitted on data that stops 52 weeks before the cutoff, then scored on those 52 weeks,
 and the lowest MAE wins. The winner is fitted again on everything before the cutoff. This rule was
-written down before any test week was scored and has not changed since.
+written down before any test week was scored and has not changed since. One other thing did change
+after the first scores: in fold 8 forecasts arrived an hour early, so all models moved from UTC hours
+to Paris clock time.
 
 ## Serving and monitoring
 
@@ -210,8 +219,9 @@ data fault.
 
 ## Limitations
 
-- The second week of the Toussaint school holidays is still poorly covered: the school-holiday
-  flag fixed most of the first week, but the model has seen only two earlier Toussaint breaks.
+- The Toussaint school holidays are still poorly covered, and the model has seen only two earlier
+  Toussaint breaks. Most of the misses fall on Friday and Saturday of the first week, which were windy
+  and wet, and from Friday to Sunday of the second, when "last week" was that bad weekend.
 - Folds cover September to early November only. Summer and winter behaviour is trained on but not
   scored.
 - One weather point for the whole city.
