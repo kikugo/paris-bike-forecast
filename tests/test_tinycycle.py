@@ -178,3 +178,18 @@ def test_backtest_keeps_the_fitted_numbers_beside_the_scores():
         assert set(fold["fitted"]) == {"tinycycle"}
         assert fold["fitted"]["tinycycle"]["period"] in SMALL["cycles"]
     assert result["folds"][0]["fitted"]["tinycycle"] is not result["folds"][1]["fitted"]["tinycycle"]
+
+
+def test_weight_by_week_for_weekly_blocks_is_the_weights():
+    table = tinycycle.weight_by_week([0.6, 0.3, 0.1], period=168)
+    assert table["same_weekday"].tolist() == pytest.approx([0.6, 0.3, 0.1])
+    assert (table["other_days"] == 0).all()
+
+
+def test_weight_by_week_for_daily_blocks_splits_weekdays():
+    copy_last_week = np.eye(14)[6]  # all weight on seven days ago
+    table = tinycycle.weight_by_week(copy_last_week, period=24)
+    assert table["same_weekday"].tolist() == pytest.approx([1.0, 0.0])
+    copy_yesterday = np.eye(14)[0]  # repeats the last day; it is the right weekday once in seven
+    table = tinycycle.weight_by_week(copy_yesterday, period=24)
+    assert table.loc[1].tolist() == pytest.approx([1 / 7, 6 / 7])

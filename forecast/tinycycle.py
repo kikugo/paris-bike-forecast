@@ -312,6 +312,28 @@ def predict(panel: Panel, settings: Settings, fitted: Fit, horizon: int) -> pd.D
     )
 
 
+def weight_by_week(weights: list[float], period: int, horizon: int = WEEK_HOURS) -> pd.DataFrame:
+    """Where a forecast's weight sits, averaged over the horizon with the recursion written out.
+
+    One row per week before the cutoff (1 is the last week), split into the forecast hour's own
+    weekday and the other days.
+    """
+    kernel = unroll(np.asarray(weights, dtype=float), -(-horizon // period))
+    step, block = np.indices(kernel.shape)
+    lag = (step + block + 1) * period
+    table = pd.DataFrame(
+        {
+            "week": (block * period // WEEK_HOURS + 1).ravel(),
+            "own": (lag % WEEK_HOURS == 0).ravel(),
+            "weight": (kernel / len(kernel)).ravel(),
+        }
+    )
+    out = table.pivot_table(index="week", columns="own", values="weight", aggfunc="sum", fill_value=0.0)
+    out = out.reindex(columns=[True, False], fill_value=0.0)
+    out.columns = ["same_weekday", "other_days"]
+    return out
+
+
 class TinyCycle:
     name = "tinycycle"
     label = "TinyCycle (at most 31 numbers)"
