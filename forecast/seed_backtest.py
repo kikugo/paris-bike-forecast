@@ -7,7 +7,7 @@ Run (stack up, after forecast.backtest): uv run python -m forecast.seed_backtest
 """
 
 import pandas as pd
-from sqlalchemy import delete
+from sqlalchemy import Engine, delete
 
 from forecast.backtest import PREDICTIONS
 from forecast.snapshot import database_url
@@ -32,13 +32,18 @@ def rows(predictions: pd.DataFrame, model: str = "lightgbm") -> pd.DataFrame:
     ).reset_index(drop=True)
 
 
+def seed(engine: Engine, predictions: pd.DataFrame) -> int:
+    """Replace the seeded forecasts. Their old scores go too, or monitoring would keep them."""
+    with engine.begin() as conn:
+        for table in (schema.forecasts, schema.forecast_scores):
+            conn.execute(delete(table).where(table.c.source == "backtest"))
+    return db.upsert(engine, schema.forecasts, rows(predictions), ["source", "origin", "counter_id", "ts"])
+
+
 def main() -> None:
     engine = db.get_engine(database_url())
     db.init_db(engine)
-    df = rows(pd.read_parquet(PREDICTIONS))
-    with engine.begin() as conn:
-        conn.execute(delete(schema.forecasts).where(schema.forecasts.c.source == "backtest"))
-    print(f"seeded {db.upsert(engine, schema.forecasts, df, ['source', 'origin', 'counter_id', 'ts'])} rows")
+    print(f"seeded {seed(engine, pd.read_parquet(PREDICTIONS))} rows")
 
 
 if __name__ == "__main__":

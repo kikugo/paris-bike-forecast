@@ -42,15 +42,11 @@ Work in progress. Results are added phase by phase.
 <!-- OVERALL:END -->
 
 <!-- CHAMPION:START -->
-Last training run: model version 3, backtest MAE 19.16, promoted to champion (beats the champion). Previous champion: version 1, MAE 19.80.
+Last training run: model version 4, backtest MAE 18.10, promoted to champion (matches the champion's settings on newer data). Previous champion: version 3, MAE 18.10.
 <!-- CHAMPION:END -->
 
 The LightGBM interval holds close to its 80% target in ordinary weeks and falls short in both
 Toussaint school-holiday weeks (see Limitations).
-
-The picture, the champion line and the monitoring table further down still come from an older model,
-trained before past hours were matched by clock time and before the counter history was corrected (see
-Data).
 
 ## Architecture
 
@@ -194,25 +190,25 @@ The model was trained and backtested as a weekly forecast made on Monday at 00:0
 
 The backtest folds' forecasts are loaded into the same table as `backtest` rows, so the dashboard
 has out-of-sample history from the start. The first live week was issued by a model retrained on
-data before that Monday (`forecast.live --retrain`), because the current champion had already seen
-part of that week.
+data before that Monday (`forecast.live --retrain`), because the champion at the time had already seen
+part of that week. That model was trained before the counter history was corrected (see Data).
 
 <!-- MONITORING:START -->
 | Forecasts | Days scored | From | To | MAE | 80% coverage |
 | --- | --- | --- | --- | --- | --- |
-| Backtest folds (out of sample) | 56 | 2026-09-07 | 2026-11-01 | 19.16 | 79% |
-| Live, issued weekly | 4 | 2026-11-02 | 2026-11-05 | 17.16 | 72% |
+| Backtest folds (out of sample) | 56 | 2026-09-07 | 2026-11-01 | 18.10 | 78% |
+| Live, issued weekly | 5 | 2026-11-02 | 2026-11-06 | 18.16 | 73% |
 
-Feature drift on 2026-11-05 (PSI, alert above 0.2):
+Feature drift on 2026-11-06 (PSI, alert above 0.2):
 
 | Input | PSI |
 | --- | --- |
-| count | 0.085 |
-| weather_cloud_cover | 0.207 (above threshold) |
+| count | 0.008 |
+| weather_cloud_cover | 0.203 (above threshold) |
 | weather_precipitation | 0.000 |
-| weather_relative_humidity_2m | 0.294 (above threshold) |
-| weather_temperature_2m | 0.091 |
-| weather_wind_speed_10m | 0.128 |
+| weather_relative_humidity_2m | 0.271 (above threshold) |
+| weather_temperature_2m | 0.100 |
+| weather_wind_speed_10m | 0.114 |
 <!-- MONITORING:END -->
 
 The weather inputs drift through autumn 2026, which has been unusually warm and dry in Paris. The
@@ -224,6 +220,9 @@ data fault.
 - The Toussaint school holidays are still poorly covered, and the model has seen only two earlier
   Toussaint breaks. Most of the misses fall on Friday and Saturday of the first week, which were windy
   and wet, and from Friday to Sunday of the second, when "last week" was that bad weekend.
+- LightGBM forecasts too high in late September 2026 (folds 3 and 4). It has learned that traffic
+  grows in September, and in 2026 that growth had already stopped. Dropping the month, adding last
+  week's weather, or both did no better on the year before the test weeks, so the model is unchanged.
 - Folds cover September to early November only. Summer and winter behaviour is trained on but not
   scored.
 - One weather point for the whole city.
