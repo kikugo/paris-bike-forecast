@@ -4,26 +4,26 @@
       "days": 56,
       "first_day": "2026-09-07",
       "last_day": "2026-11-01",
-      "mae": 19.1628,
-      "coverage_80": 0.7947
+      "mae": 18.0987,
+      "coverage_80": 0.7794
     },
     "live": {
-      "days": 4,
+      "days": 5,
       "first_day": "2026-11-02",
-      "last_day": "2026-11-05",
-      "mae": 17.1552,
-      "coverage_80": 0.7186
+      "last_day": "2026-11-06",
+      "mae": 18.1591,
+      "coverage_80": 0.7293
     }
   },
   "drift": {
-    "day": "2026-11-05",
+    "day": "2026-11-06",
     "psi": {
-      "count": 0.0848,
-      "weather_temperature_2m": 0.0906,
-      "weather_precipitation": 0.0,
-      "weather_wind_speed_10m": 0.1277,
-      "weather_cloud_cover": 0.2075,
-      "weather_relative_humidity_2m": 0.2941
+      "count": 0.0082,
+      "weather_temperature_2m": 0.1,
+      "weather_precipitation": 0.0001,
+      "weather_wind_speed_10m": 0.1141,
+      "weather_cloud_cover": 0.2034,
+      "weather_relative_humidity_2m": 0.2709
     },
     "alert_threshold": 0.2
   }
