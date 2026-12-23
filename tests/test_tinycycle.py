@@ -3,6 +3,7 @@ import pandas as pd
 import pytest
 
 from forecast import backtest, baselines, tinycycle
+from forecast.data import from_wall_clock
 from forecast.tinycycle import Fit, Settings, TinyCycle
 from tests.forecast_fixtures import START, weekly_panel
 
@@ -24,7 +25,7 @@ def test_fixed_weekly_weights_reproduce_the_baselines(baseline, weights):
     cutoff = START + pd.Timedelta(weeks=7)
     panel = tinycycle.to_panel(data, cutoff)
     settings = Settings(period=168, blocks=4, lam=0, tau=1, mean_correction=False)
-    fc = tinycycle.predict(panel, settings, Fit(np.array(weights), 0.0), 168)
+    fc = from_wall_clock(tinycycle.predict(panel, settings, Fit(np.array(weights), 0.0), 168), cutoff, 168)
     expected = baselines.MODELS[baseline]().fit_predict(data, cutoff, 168)
     both = expected.merge(fc, on=["unique_id", "ds"], suffixes=("_base", "_tiny"))
     assert len(both) == len(expected) == len(fc)

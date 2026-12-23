@@ -4,7 +4,7 @@ import pandas as pd
 from statsforecast import StatsForecast
 from statsforecast.models import SeasonalNaive, SeasonalWindowAverage
 
-from forecast.data import HOUR, fill_history, to_grid
+from forecast.data import clock_grid, fill_history, from_wall_clock, wall_steps
 
 WEEK_HOURS = 168
 
@@ -18,12 +18,12 @@ class StatsBaseline:
     def fit_predict(
         self, history: pd.DataFrame, cutoff: pd.Timestamp, horizon: int, exog: dict | None = None
     ) -> pd.DataFrame:
-        past = history[history["ds"] < cutoff]
-        grid = fill_history(to_grid(past, end=cutoff - HOUR))
+        grid = fill_history(clock_grid(history, cutoff))
         sf = StatsForecast(models=[self.model], freq="h", n_jobs=1)
-        fc = sf.forecast(df=grid, h=horizon)
+        fc = sf.forecast(df=grid, h=wall_steps(cutoff, horizon))
         model_col = next(c for c in fc.columns if c not in ("unique_id", "ds"))
-        return fc.rename(columns={model_col: "yhat"})[["unique_id", "ds", "yhat"]]
+        fc = fc.rename(columns={model_col: "yhat"})[["unique_id", "ds", "yhat"]]
+        return from_wall_clock(fc, cutoff, horizon)
 
 
 def seasonal_naive() -> StatsBaseline:

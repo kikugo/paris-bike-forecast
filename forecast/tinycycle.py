@@ -9,8 +9,8 @@ Written from the equations in arXiv 2612.30439 (section 5 and appendix B).
 
 How the settings are chosen, fixed before any test fold was scored. For a fold with cutoff C:
 
-1. The validation weeks are the 52 weeks before C, each forecast from its Monday 00:00. A full year,
-   so August, the school breaks and ordinary weeks all count.
+1. The validation weeks are the 52 weeks before C, each forecast from its Monday at C's clock time.
+   A full year, so August, the school breaks and ordinary weeks all count.
 2. Every candidate (P and Q from CYCLES, LAMBDAS, TAUS, mean correction on or off) is fitted on the
    hours before those 52 weeks only.
 3. The lowest MAE in raw counts over the known hours of those weeks wins; ties go to the first.
@@ -26,7 +26,7 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
-from forecast.data import HOUR, fill_history, to_grid
+from forecast.data import HOUR, clock_grid, fill_history, from_wall_clock, wall_steps
 
 WEEK_HOURS = 168
 CYCLES = {24: (7, 14, 21, 28), 168: (1, 2, 4, 8, 16, 30)}
@@ -54,7 +54,8 @@ class Fit:
 
 @dataclass(frozen=True)
 class Panel:
-    """Hours x counters. `values` has gaps filled; `observed` marks the hours that were counted."""
+    """Paris clock hours x counters. `values` has gaps filled; `observed` marks the hours that were
+    counted."""
 
     counters: list[str]
     start: pd.Timestamp
@@ -66,7 +67,7 @@ class Panel:
 
 
 def to_panel(history: pd.DataFrame, cutoff: pd.Timestamp) -> Panel:
-    grid = to_grid(history[history["ds"] < cutoff], end=cutoff - HOUR)
+    grid = clock_grid(history, cutoff)
     known = grid.pivot(index="ds", columns="unique_id", values="y")
     filled = fill_history(grid).pivot(index="ds", columns="unique_id", values="y")
     return Panel(list(known.columns), known.index[0], filled.to_numpy(), known.notna().to_numpy())
@@ -293,7 +294,7 @@ def choose_settings(
 
 
 def predict(panel: Panel, settings: Settings, fitted: Fit, horizon: int) -> pd.DataFrame:
-    """Forecast the hours right after the panel, in counts, never below zero."""
+    """Forecast the clock hours right after the panel, in counts, never below zero."""
     mean, sd = scale(panel)
     x = standardise(panel.values, mean, sd)
     P = settings.period
@@ -364,7 +365,8 @@ class TinyCycle:
             "gain": round(result.gain, 4),
             "validation_mae": round(validation_mae, 4),
         }
-        return predict(panel, settings, result, horizon)
+        fc = predict(panel, settings, result, wall_steps(cutoff, horizon))
+        return from_wall_clock(fc, cutoff, horizon)
 
 
 MODELS = {"tinycycle": TinyCycle}
