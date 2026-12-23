@@ -108,7 +108,9 @@ Every feature is known at the forecast cutoff (`forecast/features.py`):
 
 `forecast/train.py` logs each run to MLflow (parameters, per-fold and overall metrics, the backtest
 file), fits the final model on the whole snapshot, registers it, and moves the `champion` alias only
-when the new version beats the current champion's backtest MAE on the same snapshot.
+when the new version beats the current champion's backtest MAE on the same snapshot. When the data has
+changed since the champion was trained, its settings are scored again on the new snapshot, and a tie is
+enough for the new version to take over.
 
 ## TinyCycle: how far do about 30 numbers get?
 
