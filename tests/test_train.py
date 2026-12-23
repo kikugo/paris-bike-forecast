@@ -32,3 +32,11 @@ def test_champion_from_another_snapshot_is_rescored_first():
     assert calls == [CHAMP["params"]]
     assert d["champion_rescored"] and d["champion_mae"] == 18.0
     assert not d["promote"]
+
+
+def test_same_settings_on_a_newer_snapshot_replace_the_champion():
+    """Re-scoring the champion's settings gives the candidate's own score when only the data or the
+    features changed. The candidate is the one that has seen them."""
+    d = decide(18.1, "new", CHAMP, lambda params: 18.1)
+    assert d["promote"]
+    assert d["reason"] == "matches the champion's settings on newer data"

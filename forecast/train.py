@@ -4,7 +4,8 @@ Reads results/backtest.json (from forecast.backtest on the current snapshot), lo
 metrics, fits the three quantile models on the whole snapshot, logs them as one pyfunc model that
 maps a feature frame to q10 / q50 / q90, registers a new version, and moves the `champion` alias
 to it only if its backtest MAE beats the current champion's on the same snapshot. A champion scored
-on an older snapshot is re-scored on this one first. The decision goes to results/champion.json.
+on an older snapshot has its settings re-scored on this one first, and then a tie is enough: the same
+settings refitted on newer data replace it. The decision goes to results/champion.json.
 
 Run (stack up): uv run python -m forecast.train
 """
@@ -39,10 +40,14 @@ def decide(
     rescored = champion["snapshot"] != snapshot
     if rescored:
         champion_mae = rescore(champion["params"])
-    promote = candidate_mae < champion_mae
+    reason = "does not beat the champion"
+    if candidate_mae < champion_mae:
+        reason = "beats the champion"
+    elif rescored and candidate_mae == champion_mae:
+        reason = "matches the champion's settings on newer data"
     return {
-        "promote": promote,
-        "reason": "beats the champion" if promote else "does not beat the champion",
+        "promote": reason != "does not beat the champion",
+        "reason": reason,
         "candidate_mae": candidate_mae,
         "champion_version": champion["version"],
         "champion_mae": champion_mae,
