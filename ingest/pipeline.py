@@ -11,6 +11,11 @@ from ingest import config, db, schema
 from ingest.expectations import Validation, require, validate
 from ingest.sources import holidays, open_meteo, paris_counters, school_holidays
 
+# Years logged under the old name, "counters_history", were stored before split ids were added up.
+# They do not count as loaded, so the next backfill replaces them.
+HISTORY_LOG = "counters_history_added_up"
+UPSERT_ROWS = 100_000  # rows turned into Python objects at once
+
 
 def _client() -> httpx.Client:
     return httpx.Client(timeout=httpx.Timeout(60, read=600), follow_redirects=True)
@@ -48,35 +53,40 @@ def history_years(window_start: date = config.WINDOW_START) -> list[int]:
 
 
 def load_history_year(engine: Engine, year: int, force: bool = False) -> int:
-    """Download one yearly file, validate each chunk, upsert counts and counter metadata."""
+    """Download one yearly file, validate it, add up split ids, store counts and metadata."""
     key = str(year)
-    if not force and db.already_loaded(engine, "counters_history", key):
+    if not force and db.already_loaded(engine, HISTORY_LOG, key):
         return 0
     with _client() as client:
         url = paris_counters.history_attachments(client)[year]
+        live = paris_counters.live_ids(client)
         path = paris_counters.download(client, url, Path(config.DATA_DIR) / f"counters_{year}.zip")
-    total, counters, summary = 0, [], None
     try:
-        for chunk in paris_counters.read_history_zip(path):
-            counts, meta = paris_counters.split(chunk, config.WINDOW_START)
-            if counts.empty:
-                continue
-            v = validate("counts_hourly", counts)
-            summary = v if summary is None else summary.merge(v)
-            if not v.success:
-                break
-            db.upsert(engine, schema.counts_hourly, counts, ["counter_id", "ts"])
-            counters.append(meta)
-            total += len(counts)
+        # Only a few columns are kept from each chunk, so a whole year fits in memory. Checking it
+        # in one go also finds duplicate hours that sit in different chunks.
+        parts = [
+            paris_counters.split(chunk, config.WINDOW_START)
+            for chunk in paris_counters.read_history_zip(path)
+        ]
     finally:
         path.unlink(missing_ok=True)
-    if summary is not None:
-        record_validation(engine, summary, f"history {year}")
-        require(summary)
-    if counters:
-        _upsert_counters(engine, pd.concat(counters))
-    db.log_ingest(engine, "counters_history", key, total)
+    counts = pd.concat([c for c, _ in parts], ignore_index=True)
+    counters = pd.concat([m for _, m in parts]).drop_duplicates("counter_id", keep="last")
+    total = 0
+    if not counts.empty:
+        _checked(engine, "counts_hourly", counts, f"history {year}")
+        total = _store_history(engine, paris_counters.add_up_ids(counts, counters, live), counts["ts"])
+    db.log_ingest(engine, HISTORY_LOG, key, total)
     return total
+
+
+def _store_history(engine: Engine, year: paris_counters.AddedUp, hours: pd.Series) -> int:
+    for start in range(0, len(year.counts), UPSERT_ROWS):
+        rows = year.counts.iloc[start : start + UPSERT_ROWS]
+        db.upsert(engine, schema.counts_hourly, rows, ["counter_id", "ts"])
+    _upsert_counters(engine, year.counters)
+    db.drop_replaced_counts(engine, year.folded, year.partial, hours.min(), hours.max())
+    return len(year.counts)
 
 
 def _upsert_counters(engine: Engine, meta: pd.DataFrame) -> None:
