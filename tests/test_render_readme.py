@@ -93,3 +93,47 @@ def test_monitoring_table():
     assert "| Live, issued weekly | 4 | 2026-11-02 | 2026-11-05 | 17.16 | 72% |" in table
     assert "| weather_temperature_2m | 0.410 (above threshold) |" in table
     assert "| count | 0.060 |" in table
+
+
+def _with_tinycycle(mae, fitted):
+    score = {"mae": mae, "rmse": 1.0, "smape": 1.0, "n": 5}
+    fold = BACKTEST["folds"][0]
+    folds = [
+        fold | {"models": fold["models"] | {"tinycycle": score}, "fitted": {"tinycycle": fitted}},
+        fold | {"fold": 2, "models": fold["models"] | {"tinycycle": score | {"mae": 14.0}},
+                "fitted": {"tinycycle": fitted}},
+    ]
+    overall = BACKTEST["overall"] | {"tinycycle": score}
+    return BACKTEST | {"folds": folds, "overall": overall,
+                       "models": BACKTEST["models"] | {"tinycycle": "TinyCycle"}}
+
+
+WEEKLY = {"period": 168, "blocks": 2, "lambda": 0.1, "tau": 3, "mean_correction": True, "numbers": 3,
+          "weights": [0.75, 0.2], "gain": 0.125, "validation_mae": 21.0}
+
+
+def test_tinycycle_block():
+    block = rr.tinycycle_block(_with_tinycycle(18.0, WEEKLY))
+    assert "MAE is 18.00: 20.0% above LightGBM (15.00) and 10.0% below seasonal naive (20.00)" in block
+    assert "It beats LightGBM in fold 2 and seasonal naive in folds 1 and 2." in block
+    assert "| 1 | 2026-10-19 | 168 h | 2 | 3 | 0.1 | 3 | yes | 0.125 |" in block
+    assert "| Weeks before the forecast | 168 h blocks, same weekday |" in block
+    assert "| 1 | 75% |" in block
+    assert "| 2 | 20% |" in block
+    assert "| 5 and older | 0% |" in block
+    assert "| All | 95% |" in block
+
+
+def test_tinycycle_weights_are_split_by_block_length():
+    result = _with_tinycycle(18.0, WEEKLY)
+    repeat_yesterday = WEEKLY | {"period": 24, "weights": [1.0] + [0.0] * 6}
+    result["folds"][1] = result["folds"][1] | {"fitted": {"tinycycle": repeat_yesterday}}
+    block = rr.tinycycle_block(result)
+    assert "| 24 h blocks, same weekday | 24 h blocks, other days | 168 h blocks, same weekday |" in block
+    assert "| 1 | 14% | 86% | 75% |" in block
+
+
+def test_tinycycle_block_when_it_beats_nothing():
+    block = rr.tinycycle_block(_with_tinycycle(25.0, WEEKLY) | {"folds": _with_tinycycle(25.0, WEEKLY)["folds"][:1]})
+    assert "66.7% above LightGBM (15.00) and 25.0% above seasonal naive (20.00)" in block
+    assert "It beats LightGBM in no fold and seasonal naive in no fold." in block

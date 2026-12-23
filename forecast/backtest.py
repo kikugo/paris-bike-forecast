@@ -21,6 +21,7 @@ from forecast.baselines import MODELS as BASELINES
 from forecast.data import HOUR
 from forecast.features import issued_by
 from forecast.lgbm import MODELS as LGBM
+from forecast.tinycycle import MODELS as TINYCYCLE
 
 ROOT = Path(__file__).resolve().parents[1]
 SNAPSHOT_DIR = ROOT / "data" / "snapshot"
@@ -109,6 +110,8 @@ def run(
             if scored["yhat"].isna().any():
                 raise RuntimeError(f"{model.name} left hours without a forecast at fold {i}")
             fold["models"][model.name] = _score(scored)
+            if getattr(model, "fitted", None):  # small enough to read: keep the numbers themselves
+                fold.setdefault("fitted", {})[model.name] = model.fitted
             pooled[model.name].append(scored)
             if predictions is not None:
                 predictions.append(fc.assign(model=model.name, cutoff=cutoff))
@@ -155,7 +158,7 @@ def load_snapshot(directory: Path = SNAPSHOT_DIR) -> pd.DataFrame:
 
 
 def main(argv: list[str] | None = None, registry: dict[str, Callable[[], Forecaster]] | None = None) -> None:
-    registry = registry or (BASELINES | LGBM)
+    registry = registry or (BASELINES | TINYCYCLE | LGBM)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--models", nargs="+", default=list(registry))
     parser.add_argument("--folds", type=int, default=FOLDS)

@@ -8,6 +8,8 @@ import json
 import re
 from pathlib import Path
 
+from forecast.tinycycle import weight_by_week
+
 ROOT = Path(__file__).resolve().parents[1]
 README = ROOT / "README.md"
 RESULTS = ROOT / "results"
@@ -55,7 +57,12 @@ def gap_table(report: dict) -> str:
     )
 
 
-SHORT = {"seasonal_naive": "Seasonal naive", "seasonal_naive_4w": "4-week average", "lightgbm": "LightGBM"}
+SHORT = {
+    "seasonal_naive": "Seasonal naive",
+    "seasonal_naive_4w": "4-week average",
+    "tinycycle": "TinyCycle",
+    "lightgbm": "LightGBM",
+}
 
 
 def _short(name: str, result: dict) -> str:
@@ -105,6 +112,75 @@ def overall_table(result: dict) -> str:
     return "\n".join(rows)
 
 
+def _change(mae: float, other: float) -> float:
+    return (mae - other) / other
+
+
+def _against(mae: float, other: float, name: str) -> str:
+    change = _change(mae, other)
+    return f"{abs(change):.1%} {'above' if change > 0 else 'below'} {name} ({other:.2f})"
+
+
+def _fold_list(folds: list[int]) -> str:
+    if not folds:
+        return "no fold"
+    if len(folds) == 1:
+        return f"fold {folds[0]}"
+    return f"folds {', '.join(map(str, folds[:-1]))} and {folds[-1]}"
+
+
+def tinycycle_block(result: dict) -> str:
+    """TinyCycle against LightGBM and seasonal naive, what each fold chose, and where the weight sits."""
+    rivals = ("lightgbm", "seasonal_naive")
+    overall = {n: result["overall"][n]["mae"] for n in ("tinycycle", *rivals)}
+    wins = {
+        n: _fold_list([f["fold"] for f in result["folds"]
+                       if f["models"]["tinycycle"]["mae"] < f["models"][n]["mae"]])
+        for n in rivals
+    }
+    mae = overall["tinycycle"]
+    rows = [
+        (f"Over all folds its MAE is {mae:.2f}: {_against(mae, overall['lightgbm'], 'LightGBM')} and "
+         f"{_against(mae, overall['seasonal_naive'], 'seasonal naive')}. "
+         f"It beats LightGBM in {wins['lightgbm']} and seasonal naive in {wins['seasonal_naive']}."),
+        "",
+        "| Fold | Week from | Block | Blocks used | Numbers fitted | λ | τ | Mean correction | Gain |",
+        "|" + " --- |" * 9,
+    ]
+    for fold in result["folds"]:
+        fit = fold["fitted"]["tinycycle"]
+        cells = [fold["fold"], fold["cutoff"][:10], f"{fit['period']} h", fit["blocks"], fit["numbers"],
+                 f"{fit['lambda']:g}", f"{fit['tau']:g}", "yes" if fit["mean_correction"] else "no",
+                 f"{fit['gain']:.3f}"]
+        rows.append("| " + " | ".join(map(str, cells)) + " |")
+    return "\n".join([*rows, "", *_weight_rows(result)])
+
+
+def _weight_rows(result: dict) -> list[str]:
+    """Weight by age of the data, one group of columns per block length, averaged over its folds."""
+    fits = [f["fitted"]["tinycycle"] for f in result["folds"]]
+    columns = {}
+    for period in sorted({f["period"] for f in fits}):
+        tables = [weight_by_week(f["weights"], period, result["horizon_hours"])
+                  for f in fits if f["period"] == period]
+        mean = sum(t.reindex(range(1, 32), fill_value=0.0) for t in tables) / len(tables)
+        mean = mean.groupby(mean.index.where(mean.index <= 4, 5)).sum()
+        columns[f"{period} h blocks, same weekday"] = mean["same_weekday"]
+        if period % 168:
+            columns[f"{period} h blocks, other days"] = mean["other_days"]
+    rows = ["Share of the forecast that comes from each earlier week, averaged over the seven forecast days:", "",
+            "| Weeks before the forecast | " + " | ".join(columns) + " |", "|" + " --- |" * (len(columns) + 1)]
+    for week in range(1, 6):
+        rows.append(f"| {week if week < 5 else '5 and older'} | "
+                    + " | ".join(_percent(c[week]) for c in columns.values()) + " |")
+    rows.append("| All | " + " | ".join(_percent(c.sum()) for c in columns.values()) + " |")
+    return rows
+
+
+def _percent(share: float) -> str:
+    return f"{round(100 * share) + 0}%"
+
+
 def champion_line(decision: dict) -> str:
     verdict = "promoted to champion" if decision["promote"] else "not promoted"
     line = (
@@ -150,6 +226,7 @@ def render(text: str) -> str:
     if backtest:
         text = replace_block(text, "BACKTEST", backtest_table(backtest))
         text = replace_block(text, "OVERALL", overall_table(backtest))
+        text = replace_block(text, "TINYCYCLE", tinycycle_block(backtest))
     monitoring = _load("monitoring.json")
     if monitoring:
         text = replace_block(text, "MONITORING", monitoring_table(monitoring))

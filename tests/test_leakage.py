@@ -7,6 +7,7 @@ import pytest
 from forecast import baselines, features
 from forecast.backtest import forecast_unchanged_after_deletion
 from forecast.lgbm import LightGBMQuantile
+from forecast.tinycycle import VALIDATION_WEEKS, TinyCycle
 from tests.forecast_fixtures import START, weekly_panel
 
 CUTOFF = START + pd.Timedelta(weeks=5)
@@ -66,3 +67,12 @@ def _exog():
 def test_lightgbm_does_not_look_past_the_cutoff():
     model = LightGBMQuantile(params={"n_estimators": 20, "min_child_samples": 5})
     assert forecast_unchanged_after_deletion(model, _data_with_extreme_future(), CUTOFF, exog=_exog())
+
+
+def test_tinycycle_does_not_look_past_the_cutoff():
+    """Default settings search, so it covers both the choice of settings and the final fit."""
+    weeks = VALIDATION_WEEKS + 40
+    data = weekly_panel(weeks=weeks + 2, noise=2.0)
+    cutoff = START + pd.Timedelta(weeks=weeks)
+    data.loc[data.ds >= cutoff, "y"] = 1e6
+    assert forecast_unchanged_after_deletion(TinyCycle(), data, cutoff)
